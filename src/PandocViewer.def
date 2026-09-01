@@ -1,0 +1,8 @@
+LIBRARY "PandocViewer"
+EXPORTS
+    GetGlobalInfoW
+    SetStartupInfoW
+    GetPluginInfoW
+    OpenW
+    ConfigureW
+    ExitFARW

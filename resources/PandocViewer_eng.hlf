@@ -1,0 +1,20 @@
+.Language=English,English (English)
+.PluginContents=View with Pandoc
+
+@Contents
+$ #Pandoc Viewer#
+ Pandoc Viewer converts supported documents to UTF-8 text with an external
+ #pandoc.exe# and opens the result in Far Manager's internal Viewer.
+
+ The original document is never modified.
+
+ Use #View with Pandoc# from the plugins menu, or use the command prefix:
+
+ #pview:"C:\Documents\report.docx"#
+
+ For seamless F3 viewing, add a Far file association with this view command:
+
+ #pview:"!\!.!"#
+
+ Configure and test the Pandoc executable through Far's Plugins configuration
+ menu. Supported input formats depend on the installed Pandoc version.

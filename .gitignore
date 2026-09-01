@@ -1,0 +1,25 @@
+# Build output
+/build/
+/dist/
+/_CPack_Packages/
+*.zip
+
+# Local reference checkout of FarGroup/FarManager, used only to verify the API
+/.far-reference/
+
+# Local task specification, not part of the product
+/prompt.txt
+
+# MSVC / Visual Studio
+*.user
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+.vs/
+out/
+
+# Editors
+.idea/
+.vscode/
+*.swp
