@@ -237,6 +237,13 @@ cmake --install build --config Release --prefix dist/PandocViewer
 cpack --config build/CPackConfig.cmake -C Release
 ```
 
+GitHub Actions (`.github/workflows/build.yml`) builds and tests Debug and
+Release on `windows-latest`, builds `weavon_c.dll` from a pinned Weavon tag
+(`v0.2.0` by default; choose another when running the workflow manually),
+smoke-tests that DLL's C ABI against `samples` with `tests/weavon_smoke.py`,
+and uploads three artifacts: the plugin alone, the DLL alone, and the plugin
+with the DLL bundled.
+
 CMake rejects Win32/x86 and non-MSVC configurations. The plugin uses C++20,
 `/W4`, `/permissive-`, `/utf-8`, and the static MSVC runtime for simple
 deployment. The binary has no link-time third-party dependency; Pandoc remains
