@@ -88,6 +88,7 @@ if(BUILD_TESTING)
     target_compile_options(PandocViewerTests PRIVATE /W4 /permissive- /utf-8 /EHsc)
     target_link_libraries(PandocViewerTests PRIVATE Shell32)
     add_test(NAME PandocViewerTests COMMAND PandocViewerTests)
+    set_tests_properties(PandocViewerTests PROPERTIES TIMEOUT 120)
 
     # Section 63-65 harness: real conversions against the installed Pandoc.
     # Built with the test suite but not registered with CTest, because it needs

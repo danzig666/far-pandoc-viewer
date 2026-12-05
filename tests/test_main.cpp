@@ -12,6 +12,17 @@ void RunProcessTests();
 void RunDiscoveryTests();
 void RunWeavonTests();
 
+namespace
+{
+// Progress goes out unbuffered so a hang under CTest shows which suite it is in.
+void Suite(const char* name, void (*run)())
+{
+    std::cout << "[ RUN  ] " << name << std::endl;
+    run();
+    std::cout << "[  OK  ] " << name << std::endl;
+}
+}
+
 int wmain(const int argc, wchar_t** argv)
 {
     if (argc == 2 && std::wstring_view(argv[1]) == L"--sleep")
@@ -40,12 +51,12 @@ int wmain(const int argc, wchar_t** argv)
 
     try
     {
-        RunQuotingTests();
-        RunParserTests();
-        RunFileTypeTests();
-        RunProcessTests();
-        RunDiscoveryTests();
-        RunWeavonTests();
+        Suite("QuotingTests", RunQuotingTests);
+        Suite("ParserTests", RunParserTests);
+        Suite("FileTypeTests", RunFileTypeTests);
+        Suite("ProcessTests", RunProcessTests);
+        Suite("DiscoveryTests", RunDiscoveryTests);
+        Suite("WeavonTests", RunWeavonTests);
         std::cout << "All Pandoc Viewer tests passed.\n";
         return 0;
     }
