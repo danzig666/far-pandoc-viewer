@@ -137,12 +137,19 @@ WeavonInfo LoadWeavon()
 
     // Resolve the library's own dependencies from its directory and the system
     // directories only, never from the current directory.
+    // A damaged or wrong-architecture DLL would otherwise make the loader raise
+    // a modal "Bad Image" hard-error box; report it as an error instead.
+    DWORD previousMode = 0;
+    const bool modeSet = SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, &previousMode) != FALSE;
     const auto module = LoadLibraryExW(info.library.c_str(), nullptr,
         LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    const auto loadError = GetLastError();
+    if (modeSet)
+        SetThreadErrorMode(previousMode, nullptr);
     if (!module)
     {
         info.error = L"weavon_c.dll could not be loaded:\n" + info.library.wstring() + L"\n\n" +
-            FormatWin32Error(GetLastError());
+            FormatWin32Error(loadError);
         return info;
     }
 

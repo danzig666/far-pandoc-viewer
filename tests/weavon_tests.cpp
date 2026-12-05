@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <string>
 #include <thread>
 
@@ -69,6 +70,11 @@ void FakeFree(WeavonResult* result)
     ++g_frees;
 }
 
+void Step(const char* text)
+{
+    std::cout << "    [weavon] " << text << std::endl;
+}
+
 pandoc_viewer::WeavonApi FakeApi()
 {
     return {FakeVersion, FakeConvert, FakeFree};
@@ -89,6 +95,7 @@ void RunWeavonTests()
 {
     using namespace pandoc_viewer;
 
+    Step("success");
     // Success: output is copied out and Weavon's buffer is released once.
     g_frees = 0;
     auto converted = RunWeavonConversion(FakeApi(), "doc", "docx", "plain", kWeavonModeCompatPandoc, 5000);
@@ -98,10 +105,12 @@ void RunWeavonTests()
     TestAssert(g_lastMode == kWeavonModeCompatPandoc, "conversion mode not passed through");
     TestAssert(g_frees == 1, "Weavon result was not freed exactly once");
 
+    Step("null reader");
     // An empty reader is passed as NULL so Weavon infers the format.
     converted = RunWeavonConversion(FakeApi(), "doc", "", "markdown", kWeavonModeNative, 5000);
     TestAssert(converted.succeeded && g_lastFrom == "<null>", "empty reader was not passed as NULL");
 
+    Step("error status");
     // A conversion error carries Weavon's status and message.
     g_frees = 0;
     converted = RunWeavonConversion(FakeApi(), "fail", "docx", "plain", kWeavonModeCompatPandoc, 5000);
@@ -110,6 +119,7 @@ void RunWeavonTests()
     TestAssert(converted.error.find(L"unknown reader") != std::wstring::npos, "Weavon error message was lost");
     TestAssert(g_frees == 1, "failed Weavon result was not freed");
 
+    Step("timeout abandonment");
     // Timeout: the caller returns promptly, the abandoned worker frees its own
     // result once the fake library finally returns.
     g_frees = 0;
@@ -125,10 +135,12 @@ void RunWeavonTests()
     TestAssert(g_frees == 1, "abandoned worker did not free its result");
     g_sleepMs = 0;
 
+    Step("incomplete API");
     // An incomplete API table is refused without starting a thread.
     converted = RunWeavonConversion(WeavonApi{}, "doc", "docx", "plain", kWeavonModeCompatPandoc, 5000);
     TestAssert(!converted.succeeded && !converted.error.empty(), "missing Weavon API was not reported");
 
+    Step("discovery: missing DLL");
     // Discovery: absent DLL, then a file that is not a loadable DLL.
     const auto root = std::filesystem::temp_directory_path() /
         (L"pv-weavon-" + std::to_wstring(GetCurrentProcessId()));
@@ -142,6 +154,7 @@ void RunWeavonTests()
     TestAssert(!info.available, "Weavon reported available without weavon_c.dll");
     TestAssert(info.error.find(L"weavon_c.dll") != std::wstring::npos, "missing-DLL error does not name the DLL");
 
+    Step("discovery: invalid DLL");
     std::filesystem::create_directories(root / L"bin", error);
     {
         std::ofstream bogus(root / L"bin" / kWeavonLibraryName, std::ios::binary);
@@ -151,6 +164,7 @@ void RunWeavonTests()
     TestAssert(!info.available, "a non-DLL weavon_c.dll was reported available");
     TestAssert(info.library == root / L"bin" / kWeavonLibraryName, "bin\\weavon_c.dll was not discovered");
 
+    Step("cleanup");
     RuntimeWeavon().Invalidate();
     ClearStartupInfo();
     std::filesystem::remove_all(root, error);
