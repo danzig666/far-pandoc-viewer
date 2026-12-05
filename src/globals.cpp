@@ -31,6 +31,10 @@ constexpr std::array<const wchar_t*, MCount> kFallbackMessages{
     L"Pandoc Viewer",
     L"Pandoc Viewer",
     L"OK",
+    L"Conversion engine",
+    L"&Automatic (Weavon library if present, else Pandoc)",
+    L"Pandoc e&xecutable only",
+    L"&Weavon library only",
 };
 
 void AppendWrappedLines(

@@ -31,6 +31,7 @@ set(PANDOC_VIEWER_SOURCES
     src/settings_dialog.cpp
     src/temp_file.cpp
     src/viewer.cpp
+    src/weavon.cpp
     src/win32_error.cpp
 )
 
@@ -69,12 +70,14 @@ if(BUILD_TESTING)
         tests/filetype_tests.cpp
         tests/process_tests.cpp
         tests/discovery_tests.cpp
+        tests/weavon_tests.cpp
         src/filetypes.cpp
         src/globals.cpp
         src/pandoc.cpp
         src/path_utils.cpp
         src/process.cpp
         src/settings.cpp
+        src/weavon.cpp
         src/win32_error.cpp
     )
     target_include_directories(PandocViewerTests PRIVATE

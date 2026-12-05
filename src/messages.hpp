@@ -20,6 +20,10 @@ enum MessageId
     MErrorTitle,
     MInformationTitle,
     MOkButton,
+    MEngine,
+    MEngineAuto,
+    MEnginePandoc,
+    MEngineWeavon,
     MCount
 };
 }

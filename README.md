@@ -4,18 +4,27 @@ Pandoc Viewer is a native AMD64/x64 Far Manager 3 plugin that opens modern
 document formats as readable text in Far's own internal Viewer.
 
 Pandoc Viewer does not render DOCX, ODT, EPUB, or other formats itself. It
-invokes an external `pandoc.exe`, converts the selected document to a unique
-UTF-8 plain-text or Markdown temporary file, and asks Far Manager to open that
-file in its native Viewer. The original document is never modified.
+converts the selected document to a unique UTF-8 plain-text or Markdown
+temporary file with one of two engines, and asks Far Manager to open that file
+in its native Viewer. The original document is never modified.
 
 ```text
-source document -> Pandoc Viewer -> pandoc.exe -> UTF-8 temp file -> Far Viewer
+source document -> Pandoc Viewer -> weavon_c.dll (in process, optional)
+                                   or pandoc.exe (external process)
+                                -> UTF-8 temp file -> Far Viewer
 ```
+
+- **Weavon** (optional): the C library of [Weavon](https://github.com/weavon/weavon),
+  a Rust reimplementation of Pandoc, loaded from `weavon_c.dll`. No external
+  process and no separate Pandoc installation are needed.
+- **Pandoc**: an external `pandoc.exe`, as in earlier versions.
 
 ## Requirements
 
 - 64-bit Windows and Far Manager 3 x64 (Far 3.0 build 6000 or newer).
-- A separately installed 64-bit or compatible `pandoc.exe`.
+- At least one engine: `weavon_c.dll` next to the plugin (see
+  [Weavon engine](#weavon-engine-optional)), or a separately installed 64-bit
+  or compatible `pandoc.exe`.
 - For building: x64 MSVC, CMake 3.20 or newer, and a Windows SDK.
 
 The normal package does not redistribute Pandoc. Portable placement is
@@ -32,7 +41,8 @@ subdirectory.
 4. Open `F9 -> Options -> Plugins configuration -> Pandoc Viewer`.
 5. Leave the Pandoc path empty to use automatic discovery, or select a
    particular `pandoc.exe`, then press **Test**.
-6. Choose plain text (the default) or Pandoc Markdown and set a timeout.
+6. Choose plain text (the default) or Pandoc Markdown, the conversion engine,
+   and a timeout.
 
 Automatic discovery is deterministic:
 
@@ -43,6 +53,60 @@ Automatic discovery is deterministic:
 
 An explicitly configured but invalid path is reported as an error; it is not
 silently replaced by another installation.
+
+## Weavon engine (optional)
+
+Weavon's C ABI (`crates/weavon-c`, header `include/weavon.h`) is loaded at run
+time with `LoadLibraryExW`, so building the plugin needs no Rust toolchain and
+the plugin still works with `pandoc.exe` alone when the DLL is absent.
+
+The plugin looks for `weavon_c.dll` next to `PandocViewer.dll`, then in its
+`bin` subdirectory. `PATH` is not searched, because the library runs inside
+Far Manager's process. Its own dependencies are resolved only from its
+directory and the system directories.
+
+Build the DLL from a Weavon checkout on Windows (x64, MSVC Rust toolchain):
+
+```powershell
+$env:RUSTFLAGS = "-C target-feature=+crt-static"
+cargo build --release -p weavon-c
+Copy-Item target\release\weavon_c.dll "$env:FARHOME\Plugins\PandocViewer\"
+```
+
+`+crt-static` removes the dependency on `vcruntime140.dll`; without it the
+Visual C++ runtime must be installed.
+
+The **Conversion engine** setting selects:
+
+- **Automatic** (default): Weavon when `weavon_c.dll` loads; otherwise
+  `pandoc.exe`. If Weavon reports an error for a particular document, the
+  plugin retries it with `pandoc.exe` when one is available. Existing
+  installations without the DLL behave exactly as before.
+- **Pandoc executable only**: never loads Weavon.
+- **Weavon library only**: never runs `pandoc.exe`; errors are reported as is.
+
+How Weavon is called:
+
+- Mapped extensions use the same reader name as Pandoc in Weavon's
+  Pandoc 3.13 compatibility mode, so output matches `pandoc.exe` as closely as
+  Weavon allows. An unmapped extension forced through `pview:` uses Weavon's
+  native mode, which sniffs the input format. The binary-file guard applies to
+  both engines.
+- Weavon has no input-format list API, so the reader check against
+  `--list-input-formats` applies to Pandoc only. An unsupported reader shows up
+  as a Weavon conversion error (and an Automatic fallback to Pandoc).
+- Each conversion is sandboxed by Weavon (no file, network, or process
+  access) and limited to 64 MiB of input and output.
+- The conversion runs on a worker thread. **The timeout cannot kill it**: an
+  in-process call cannot be terminated safely. When the timeout expires, the
+  plugin stops waiting and reports the error, the worker finishes in the
+  background and frees its own result, and it holds a reference on
+  `PandocViewer.dll` so the plugin cannot be unloaded under it. A timed-out
+  Weavon conversion is not retried with Pandoc.
+- A crash inside Weavon (as opposed to a Rust panic, which Weavon reports as an
+  error) would take down Far Manager. Use **Pandoc executable only** if
+  process isolation matters more than convenience. A caught panic can still
+  print Rust's panic message on Far's console; Far redraws over it.
 
 ## Use from the plugins menu
 
@@ -120,14 +184,18 @@ Far already displays those directly without a Pandoc conversion.
 - **Pandoc executable**: empty for discovery or an explicit path. Relative
   configured paths are resolved below the plugin directory.
 - **Output format**: plain text (default) or Pandoc Markdown.
+- **Conversion engine**: Automatic (default), Pandoc executable only, or
+  Weavon library only. See [Weavon engine](#weavon-engine-optional).
 - **Timeout**: 5 to 3600 seconds; default 120 seconds.
 - **Diagnostic logging**: disabled by default. When enabled, operational data
   is appended to `%TEMP%\FarPandocViewer\PandocViewer.log`. Document contents
   are never logged.
 
-The Test button runs `pandoc --version` and `pandoc --list-input-formats`, then
-reports the resolved executable, version, and detected reader count. Results
-are cached for the Far process lifetime and invalidated when settings change.
+The Test button reports both engines: whether `weavon_c.dll` was found and
+loaded, with its version, and the result of `pandoc --version` and
+`pandoc --list-input-formats` (resolved executable, version, and detected
+reader count). Results are cached for the Far process lifetime and invalidated
+when settings change. A Weavon library that loaded stays loaded until Far exits.
 
 ## Supported file mapping
 
@@ -171,14 +239,17 @@ cpack --config build/CPackConfig.cmake -C Release
 
 CMake rejects Win32/x86 and non-MSVC configurations. The plugin uses C++20,
 `/W4`, `/permissive-`, `/utf-8`, and the static MSVC runtime for simple
-deployment. The binary has no third-party library dependency; Pandoc remains
-an external executable.
+deployment. The binary has no link-time third-party dependency; Pandoc remains
+an external executable and `weavon_c.dll` is loaded at run time if present.
 
 The unit tests cover Windows CRT-compatible argument quoting (including
 quotes, empty arguments, Unicode, and trailing backslashes), command-prefix
 parsing, extension case normalization, Pandoc reader-list parsing, the binary
 sniff, separate stdout/stderr capture, child exit codes, and forced timeout
-termination. `PandocViewerBinaryTests` loads the built DLL and checks its
+termination. The Weavon tests replace the C ABI with in-process fakes and
+cover output copying, error propagation, NULL reader for inference, timeout
+abandonment (the worker frees its result after the caller gave up), and DLL
+discovery. `PandocViewerBinaryTests` loads the built DLL and checks its
 exports and metadata.
 
 `PandocViewerStress` is built with the tests but is not registered with CTest,
@@ -235,11 +306,11 @@ because that is a global preference.
 - Formatting is converted to text; page layout is not reproduced.
 - Images, macros, and embedded objects are not displayed.
 - Complex tables may flatten imperfectly.
-- Supported inputs depend on the installed Pandoc version.
+- Supported inputs depend on the installed Pandoc version or Weavon build.
 - PDF is not assumed to be a Pandoc input.
 - Legacy Microsoft binary formats may not be supported.
 - Password-protected or encrypted documents may fail.
-- This is a synchronous MVP: Far waits while Pandoc converts. The timeout
+- This is a synchronous MVP: Far waits while the engine converts. The timeout
   prevents a permanent hang, but there is not yet an Esc cancellation dialog.
 - Quick View (`Ctrl+Q`) integration is not part of version 0.1.0.
 

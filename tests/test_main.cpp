@@ -10,6 +10,7 @@ void RunParserTests();
 void RunFileTypeTests();
 void RunProcessTests();
 void RunDiscoveryTests();
+void RunWeavonTests();
 
 int wmain(const int argc, wchar_t** argv)
 {
@@ -44,6 +45,7 @@ int wmain(const int argc, wchar_t** argv)
         RunFileTypeTests();
         RunProcessTests();
         RunDiscoveryTests();
+        RunWeavonTests();
         std::cout << "All Pandoc Viewer tests passed.\n";
         return 0;
     }

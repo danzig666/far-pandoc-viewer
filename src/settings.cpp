@@ -86,6 +86,9 @@ Settings SettingsRepository::Load() const
     settings.configuredPandoc = GetString(handle.get(), L"PandocPath");
     const auto format = GetNumber(handle.get(), L"OutputFormat", 0);
     settings.outputFormat = format == 1 ? OutputFormat::Markdown : OutputFormat::Plain;
+    const auto engine = GetNumber(handle.get(), L"Engine", 0);
+    settings.engine = engine == 1 ? ConversionEngine::Pandoc
+        : engine == 2 ? ConversionEngine::Weavon : ConversionEngine::Auto;
     settings.timeoutSeconds = ClampTimeoutSeconds(GetNumber(handle.get(), L"TimeoutSeconds", 120));
     settings.diagnosticLogging = GetNumber(handle.get(), L"DiagnosticLogging", 0) != 0;
     return settings;
@@ -102,6 +105,7 @@ bool SettingsRepository::Save(const Settings& settings) const
     bool success = true;
     success &= SetString(handle.get(), L"PandocPath", settings.configuredPandoc.wstring());
     success &= SetNumber(handle.get(), L"OutputFormat", static_cast<unsigned long long>(settings.outputFormat));
+    success &= SetNumber(handle.get(), L"Engine", static_cast<unsigned long long>(settings.engine));
     success &= SetNumber(handle.get(), L"TimeoutSeconds", ClampTimeoutSeconds(settings.timeoutSeconds));
     success &= SetNumber(handle.get(), L"DiagnosticLogging", settings.diagnosticLogging ? 1 : 0);
     return success;
