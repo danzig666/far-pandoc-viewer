@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(PandocViewer VERSION 0.1.0 LANGUAGES CXX RC)
+project(PandocViewer VERSION 0.2.0 LANGUAGES CXX RC)
 
 if(NOT WIN32)
     message(FATAL_ERROR "Pandoc Viewer is a native Windows Far Manager plugin")
@@ -127,6 +127,7 @@ install(FILES
     resources/PandocViewer_eng.lng
     resources/PandocViewer_eng.hlf
     README.md
+    CHANGELOG.md
     LICENSE
     DESTINATION .
 )

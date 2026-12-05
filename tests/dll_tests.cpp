@@ -48,7 +48,7 @@ int wmain(const int argc, wchar_t** argv)
         getGlobalInfo(&global);
         if (global.StructSize != sizeof(global) || !global.Title || std::wstring_view(global.Title) != L"Pandoc Viewer")
             throw std::runtime_error("GetGlobalInfoW returned invalid data");
-        if (global.MinFarVersion.Major != 3 || global.Version.Major != 0 || global.Version.Minor != 1)
+        if (global.MinFarVersion.Major != 3 || global.Version.Major != 0 || global.Version.Minor != 2)
             throw std::runtime_error("GetGlobalInfoW returned unexpected versions");
 
         PluginInfo plugin{};
