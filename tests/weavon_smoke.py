@@ -34,6 +34,9 @@ class WeavonResult(ctypes.Structure):
 
 
 def main() -> int:
+    # Sample names include Hungarian and Japanese; the Windows console code page
+    # (cp1252 on the runners) cannot encode them.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     dll_path, samples = pathlib.Path(sys.argv[1]).resolve(), pathlib.Path(sys.argv[2])
     lib = ctypes.CDLL(str(dll_path))
 
