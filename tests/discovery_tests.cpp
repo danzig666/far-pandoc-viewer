@@ -5,7 +5,9 @@
 // tests build a fake plugin directory, drop a stand-in pandoc.exe into it, and
 // assert that it wins over the real Pandoc on PATH.
 
+#include <chrono>
 #include <filesystem>
+#include <iostream>
 #include <string>
 
 #include <windows.h>
@@ -51,6 +53,15 @@ void PretendPluginLivesIn(const std::filesystem::path& directory)
     pandoc_viewer::SetStartupInfo(startup);
 }
 
+// Progress with elapsed time, unbuffered, so a CI hang shows the step it is in.
+void Step(const char* text)
+{
+    static const auto start = std::chrono::steady_clock::now();
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - start).count();
+    std::cout << "    [discovery +" << ms << " ms] " << text << std::endl;
+}
+
 bool SamePath(const std::filesystem::path& left, const std::filesystem::path& right)
 {
     return pandoc_viewer::ToLower(left.lexically_normal().wstring()) ==
@@ -71,6 +82,7 @@ void RunDiscoveryTests()
     PretendPluginLivesIn(root);
     pandoc_viewer::Settings settings; // no configured path: discovery applies
 
+    Step("1 plugin directory");
     // 1. pandoc.exe next to the plugin DLL beats whatever is on PATH.
     InstallFakePandoc(beside);
     auto found = pandoc_viewer::RuntimePandoc().FindPandoc(settings, true);
@@ -78,6 +90,7 @@ void RunDiscoveryTests()
     TestAssert(SamePath(found.executable, beside),
         "discovery did not prefer pandoc.exe in the plugin directory");
 
+    Step("2 bin subdirectory");
     // 2. With that removed, bin\pandoc.exe below the plugin directory is next.
     std::filesystem::remove(beside, error);
     TestAssert(!error, "could not remove the plugin-directory stand-in");
@@ -87,14 +100,17 @@ void RunDiscoveryTests()
     TestAssert(SamePath(found.executable, inBin),
         "discovery did not fall back to bin\\pandoc.exe");
 
+    Step("3 PATH fallback");
     // 3. With neither present, discovery falls through to PATH. Whether a real
     //    Pandoc is installed is not this test's business; only that the search
     //    left the plugin directory behind.
     std::filesystem::remove(inBin, error);
     found = pandoc_viewer::RuntimePandoc().FindPandoc(settings, true);
+    Step(found.executable.empty() ? "3 no Pandoc on PATH" : "3 found a Pandoc on PATH");
     TestAssert(!SamePath(found.executable, beside) && !SamePath(found.executable, inBin),
         "discovery returned a plugin-directory path that no longer exists");
 
+    Step("4 configured path");
     // 4. An explicitly configured executable outranks the plugin directory.
     InstallFakePandoc(beside);
     const auto configured = root / L"configured" / L"pandoc.exe";
@@ -105,12 +121,14 @@ void RunDiscoveryTests()
     TestAssert(SamePath(found.executable, configured),
         "an explicitly configured Pandoc did not take precedence");
 
+    Step("5 relative configured path");
     // 5. A relative configured path is resolved below the plugin directory.
     settings.configuredPandoc = L"pandoc.exe";
     found = pandoc_viewer::RuntimePandoc().FindPandoc(settings, true);
     TestAssert(SamePath(found.executable, beside),
         "a relative configured path was not resolved against the plugin directory");
 
+    Step("cleanup");
     pandoc_viewer::RuntimePandoc().Invalidate();
     pandoc_viewer::ClearStartupInfo();
     std::filesystem::remove_all(root, error);
