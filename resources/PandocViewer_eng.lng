@@ -16,3 +16,7 @@
 "Pandoc Viewer"
 "Pandoc Viewer"
 "OK"
+"Conversion engine"
+"&Automatic (Weavon library if present, else Pandoc)"
+"Pandoc e&xecutable only"
+"&Weavon library only"

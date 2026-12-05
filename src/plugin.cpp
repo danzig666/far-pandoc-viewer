@@ -49,7 +49,7 @@ extern "C" void WINAPI GetGlobalInfoW(GlobalInfo* info)
     {
         info->StructSize = sizeof(*info);
         info->MinFarVersion = MAKEFARVERSION(3, 0, 0, 6000, VS_RELEASE);
-        info->Version = MAKEFARVERSION(0, 1, 0, 0, VS_RELEASE);
+        info->Version = MAKEFARVERSION(0, 2, 0, 0, VS_RELEASE);
         info->Guid = pandoc_viewer::kPluginGuid;
         info->Title = L"Pandoc Viewer";
         info->Description = L"View Pandoc-supported documents in Far Manager's internal viewer";

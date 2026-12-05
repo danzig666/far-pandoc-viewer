@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(PandocViewer VERSION 0.1.0 LANGUAGES CXX RC)
+project(PandocViewer VERSION 0.2.0 LANGUAGES CXX RC)
 
 if(NOT WIN32)
     message(FATAL_ERROR "Pandoc Viewer is a native Windows Far Manager plugin")
@@ -31,6 +31,7 @@ set(PANDOC_VIEWER_SOURCES
     src/settings_dialog.cpp
     src/temp_file.cpp
     src/viewer.cpp
+    src/weavon.cpp
     src/win32_error.cpp
 )
 
@@ -69,12 +70,14 @@ if(BUILD_TESTING)
         tests/filetype_tests.cpp
         tests/process_tests.cpp
         tests/discovery_tests.cpp
+        tests/weavon_tests.cpp
         src/filetypes.cpp
         src/globals.cpp
         src/pandoc.cpp
         src/path_utils.cpp
         src/process.cpp
         src/settings.cpp
+        src/weavon.cpp
         src/win32_error.cpp
     )
     target_include_directories(PandocViewerTests PRIVATE
@@ -85,6 +88,7 @@ if(BUILD_TESTING)
     target_compile_options(PandocViewerTests PRIVATE /W4 /permissive- /utf-8 /EHsc)
     target_link_libraries(PandocViewerTests PRIVATE Shell32)
     add_test(NAME PandocViewerTests COMMAND PandocViewerTests)
+    set_tests_properties(PandocViewerTests PROPERTIES TIMEOUT 120)
 
     # Section 63-65 harness: real conversions against the installed Pandoc.
     # Built with the test suite but not registered with CTest, because it needs
@@ -123,6 +127,7 @@ install(FILES
     resources/PandocViewer_eng.lng
     resources/PandocViewer_eng.hlf
     README.md
+    CHANGELOG.md
     LICENSE
     DESTINATION .
 )
