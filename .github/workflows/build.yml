@@ -54,7 +54,7 @@ jobs:
           if-no-files-found: error
 
   weavon:
-    name: weavon_c.dll (prebuilt ${{ env.WEAVON_VERSION }})
+    name: weavon_c.dll (prebuilt)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
