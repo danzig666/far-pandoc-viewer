@@ -86,17 +86,15 @@ The plugin looks for `weavon_c.dll` next to `PandocViewer.dll`, then in its
 Far Manager's process. Its own dependencies are resolved only from its
 directory and the system directories.
 
-The `with-weavon` release package already contains the DLL. To build it
-yourself from a Weavon checkout on Windows (x64, MSVC Rust toolchain):
+The `with-weavon` release package already contains the DLL: Weavon's own
+prebuilt `weavon-c-v0.3.0-x86_64-pc-windows-msvc.zip` from its
+[v0.3.0 release](https://github.com/weavon/weavon/releases/tag/v0.3.0), which
+CI downloads and checks against a pinned SHA-256. It needs no Visual C++
+runtime; CI verifies that it imports only Windows system DLLs. To install it by
+hand, copy `lib\weavon_c.dll` from that archive next to `PandocViewer.dll`.
 
-```powershell
-$env:RUSTFLAGS = "-C target-feature=+crt-static"
-cargo build --release -p weavon-c
-Copy-Item target\release\weavon_c.dll "$env:FARHOME\Plugins\PandocViewer\"
-```
-
-`+crt-static` removes the dependency on `vcruntime140.dll`; without it the
-Visual C++ runtime must be installed.
+Weavon 0.2.0 DLLs still load; the plugin then does without the format list and
+Weavon-side timeout described below.
 
 The **Conversion engine** setting selects:
 
@@ -110,21 +108,28 @@ The **Conversion engine** setting selects:
 How Weavon is called:
 
 - Mapped extensions use the same reader name as Pandoc in Weavon's
-  Pandoc 3.13 compatibility mode, so output matches `pandoc.exe` as closely as
+  Pandoc-compatible mode (Pandoc 3.14 as of Weavon 0.3.0), so output matches `pandoc.exe` as closely as
   Weavon allows. An unmapped extension forced through `pview:` uses Weavon's
   native mode, which sniffs the input format. The binary-file guard applies to
   both engines.
-- Weavon has no input-format list API, so the reader check against
-  `--list-input-formats` applies to Pandoc only. An unsupported reader shows up
-  as a Weavon conversion error (and an Automatic fallback to Pandoc).
+- The mapped reader is checked against `weavon_list_input_formats` (Weavon
+  0.3.0+), just as Pandoc's is checked against `--list-input-formats`. A
+  missing reader is reported as unsupported, and *Automatic* falls back to
+  Pandoc. With a 0.2.0 DLL, an unsupported reader shows up as a conversion
+  error instead.
 - Each conversion is sandboxed by Weavon (no file, network, or process
   access) and limited to 64 MiB of input and output.
-- The conversion runs on a worker thread. **The timeout cannot kill it**: an
-  in-process call cannot be terminated safely. When the timeout expires, the
-  plugin stops waiting and reports the error, the worker finishes in the
-  background and frees its own result, and it holds a reference on
-  `PandocViewer.dll` so the plugin cannot be unloaded under it. A timed-out
-  Weavon conversion is not retried with Pandoc.
+- **Timeout.** The conversion runs on a worker thread through
+  `weavon_convert_ex`, with the configured timeout as `timeout_ms` and a
+  cancel token. Weavon stops itself at the deadline and returns a timeout
+  error; in practice that is immediate. Weavon's checks are cooperative,
+  though: a stage without checkpoints runs to its end first. So the plugin
+  waits at most 3 seconds past the timeout, then cancels the token and stops
+  waiting. The worker finishes in the background, frees its own result and
+  the token, and holds a reference on `PandocViewer.dll` so the plugin cannot
+  be unloaded under it. (With a 0.2.0 DLL there is no Weavon-side timeout or
+  cancel: the plugin stops waiting at the timeout and the work runs to
+  completion.) A timed-out Weavon conversion is not retried with Pandoc.
 - A crash inside Weavon (as opposed to a Rust panic, which Weavon reports as an
   error) would take down Far Manager. Use **Pandoc executable only** if
   process isolation matters more than convenience. A caught panic can still
@@ -260,9 +265,11 @@ cpack --config build/CPackConfig.cmake -C Release
 ```
 
 GitHub Actions (`.github/workflows/build.yml`) builds and tests Debug and
-Release on `windows-latest`, builds `weavon_c.dll` from a pinned Weavon tag
-(`v0.2.0` by default; choose another when running the workflow manually),
-smoke-tests that DLL's C ABI against `samples` with `tests/weavon_smoke.py`,
+Release on `windows-latest`; downloads Weavon's prebuilt `weavon_c.dll`
+(release and SHA-256 pinned in the workflow's `env`), checks that it does not
+need the VC++ runtime, and smoke-tests its C ABI against `samples` with
+`tests/weavon_smoke.py` (options layout, format list, every sample through
+`weavon_convert_ex`, and a cancelled token);
 and uploads three artifacts: the plugin alone, the DLL alone, and the plugin
 with the DLL bundled. When a GitHub Release is published, the same workflow
 attaches `PandocViewer-<version>-far3-x64.zip` and
@@ -337,7 +344,7 @@ because that is a global preference.
 - Formatting is converted to text; page layout is not reproduced.
 - Images, macros, and embedded objects are not displayed.
 - Complex tables may flatten imperfectly.
-- Supported inputs depend on the installed Pandoc version or Weavon build.
+- Supported inputs depend on the installed Pandoc version or Weavon release.
 - PDF is not assumed to be a Pandoc input.
 - Legacy Microsoft binary formats may not be supported.
 - Password-protected or encrypted documents may fail.
@@ -368,7 +375,7 @@ Pandoc 3.6.4 during the stress runs described above.
 | PPTX | `pptx` | **skipped**: Pandoc 3.6.4 exposes no PPTX *input* reader, so the plugin reports it as unavailable instead of failing mid-conversion |
 
 With the Weavon engine, the CI smoke test (`tests/weavon_smoke.py`) converts
-every sample above with Weavon 0.2.0 on each build, **including PPTX**, which
+every sample above with Weavon 0.3.0 on each build, **including PPTX**, which
 Weavon reads although Pandoc 3.6.4 does not. Weavon rejects the corrupt
 `.docx` with `couldn't unpack docx container`.
 

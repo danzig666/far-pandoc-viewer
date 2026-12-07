@@ -23,6 +23,12 @@ struct WeavonJob
     std::string from;
     std::string to;
     std::int32_t mode = kWeavonModeCompatPandoc;
+    DWORD timeoutMs = 0;
+
+    // Set only with a 0.3.0+ DLL. Owned by the worker, which frees it after
+    // weavon_convert_ex returns; the caller may cancel it, under `mutex`,
+    // only while `finished` is false, so it is never cancelled after free.
+    WeavonCancelToken* token = nullptr;
 
     UniqueHandle done;
     std::mutex mutex;
@@ -52,8 +58,19 @@ DWORD WINAPI WeavonWorker(void* parameter)
         try
         {
             const auto* data = reinterpret_cast<const std::uint8_t*>(job->input.data());
-            result = job->api.convert(data, job->input.size(),
-                job->from.empty() ? nullptr : job->from.c_str(), job->to.c_str(), job->mode);
+            const char* from = job->from.empty() ? nullptr : job->from.c_str();
+            if (job->token)
+            {
+                auto options = job->api.optionsDefault();
+                options.mode = job->mode;
+                options.timeout_ms = job->timeoutMs;
+                options.cancel_token = job->token;
+                result = job->api.convertEx(data, job->input.size(), from, job->to.c_str(), &options);
+            }
+            else
+            {
+                result = job->api.convert(data, job->input.size(), from, job->to.c_str(), job->mode);
+            }
         }
         catch (...)
         {
@@ -76,6 +93,11 @@ DWORD WINAPI WeavonWorker(void* parameter)
         }
         if (freeHere && !threw)
             job->api.free(&result);
+        if (job->token)
+        {
+            job->api.tokenFree(job->token);
+            job->token = nullptr;
+        }
         SetEvent(job->done.get());
     }
     // Every C++ object of this thread is destroyed above; release the reference
@@ -165,13 +187,33 @@ WeavonInfo LoadWeavon()
         return info;
     }
 
+    info.api.listInputFormats = LoadSymbol<WeavonListFormatsFn>(module, "weavon_list_input_formats");
+    info.api.convertEx = LoadSymbol<WeavonConvertExFn>(module, "weavon_convert_ex");
+    info.api.optionsDefault = LoadSymbol<WeavonConvertOptionsDefaultFn>(module, "weavon_convert_options_default");
+    info.api.tokenNew = LoadSymbol<WeavonCancelTokenNewFn>(module, "weavon_cancel_token_new");
+    info.api.tokenCancel = LoadSymbol<WeavonCancelTokenCancelFn>(module, "weavon_cancel_token_cancel");
+    info.api.tokenFree = LoadSymbol<WeavonCancelTokenFreeFn>(module, "weavon_cancel_token_free");
+
     // The module is intentionally never freed: an abandoned conversion may still
     // be executing inside it after a timeout.
     const auto* version = info.api.version();
     info.version = L"Weavon " + (version ? Utf8ToWide(version) : std::wstring(L"(unknown version)"));
+    info.readers = ListWeavonReaders(info.api);
     info.available = true;
     return info;
 }
+}
+
+PandocReaderSet ListWeavonReaders(const WeavonApi& api)
+{
+    if (!api.listInputFormats || !api.free)
+        return {};
+    auto result = api.listInputFormats(kWeavonModeCompatPandoc);
+    PandocReaderSet readers;
+    if (result.status == kWeavonOk && result.data)
+        readers = ParsePandocFormatList(std::string_view(reinterpret_cast<const char*>(result.data), result.len));
+    api.free(&result);
+    return readers;
 }
 
 std::wstring DescribeWeavonStatus(const std::int32_t status)
@@ -183,6 +225,8 @@ std::wstring DescribeWeavonStatus(const std::int32_t status)
     case kWeavonErrConvert: return L"conversion error";
     case kWeavonErrPanic: return L"internal error (panic)";
     case kWeavonErrUtf8: return L"invalid UTF-8";
+    case kWeavonErrCancelled: return L"cancelled";
+    case kWeavonErrTimeout: return L"timed out";
     default: return L"status " + std::to_wstring(status);
     }
 }
@@ -208,6 +252,7 @@ WeavonConversion RunWeavonConversion(
     job->from = std::move(from);
     job->to = std::move(to);
     job->mode = mode;
+    job->timeoutMs = timeoutMs;
     job->done.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (!job->done)
     {
@@ -222,19 +267,30 @@ WeavonConversion RunWeavonConversion(
         return conversion;
     }
 
+    // With Weavon 0.3.0+, Weavon enforces the timeout itself and can be told
+    // to stop. Its checks are cooperative, so the plugin still waits only a
+    // bounded grace period past the timeout before abandoning the worker.
+    if (api.cancellable())
+        job->token = api.tokenNew();
+    const auto waitMs = job->token
+        ? (timeoutMs > INFINITE - 1 - kWeavonTimeoutGraceMs ? INFINITE - 1 : timeoutMs + kWeavonTimeoutGraceMs)
+        : timeoutMs;
+
     const auto started = std::chrono::steady_clock::now();
     auto start = std::make_unique<WorkerStart>(WorkerStart{job, self});
     UniqueHandle thread(CreateThread(nullptr, 0, WeavonWorker, start.get(), 0, nullptr));
     if (!thread)
     {
         const auto error = GetLastError();
+        if (job->token)
+            api.tokenFree(std::exchange(job->token, nullptr));
         FreeLibrary(self);
         conversion.error = L"Unable to start the Weavon worker thread:\n" + FormatWin32Error(error);
         return conversion;
     }
     start.release();
 
-    WaitForSingleObject(job->done.get(), timeoutMs);
+    WaitForSingleObject(job->done.get(), waitMs);
     conversion.durationMs = static_cast<unsigned long long>(
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
 
@@ -245,8 +301,19 @@ WeavonConversion RunWeavonConversion(
         {
             job->abandoned = true;
             conversion.timedOut = true;
-            conversion.error = L"The conversion exceeded the configured timeout. Weavon runs inside Far Manager, "
-                L"so it keeps working in the background until it finishes on its own.";
+            if (job->token)
+            {
+                // Still unfinished, so the worker has not freed the token yet.
+                api.tokenCancel(job->token);
+                conversion.status = kWeavonErrTimeout;
+                conversion.error = L"The conversion exceeded the configured timeout and Weavon did not stop in time. "
+                    L"It has been cancelled and stops at its next checkpoint, in the background.";
+            }
+            else
+            {
+                conversion.error = L"The conversion exceeded the configured timeout. Weavon runs inside Far Manager, "
+                    L"so it keeps working in the background until it finishes on its own.";
+            }
             return conversion;
         }
         if (job->threw)
@@ -262,6 +329,11 @@ WeavonConversion RunWeavonConversion(
     {
         conversion.output.assign(reinterpret_cast<const char*>(result.data), result.len);
         conversion.succeeded = true;
+    }
+    else if (result.status == kWeavonErrTimeout)
+    {
+        conversion.timedOut = true;
+        conversion.error = L"The conversion exceeded the configured timeout and was stopped by Weavon.";
     }
     else
     {
