@@ -275,6 +275,20 @@ with the DLL bundled. When a GitHub Release is published, the same workflow
 attaches `PandocViewer-<version>-far3-x64.zip` and
 `PandocViewer-<version>-far3-x64-with-weavon.zip` to it.
 
+### Releasing
+
+1. Bump the version in `CMakeLists.txt`, `src/plugin.cpp`
+   (`MAKEFARVERSION`), `resources/PandocViewer.rc` and `tests/dll_tests.cpp`,
+   and add a `## <version>` section to `CHANGELOG.md`.
+2. Merge to `main`, then push a tag: `git tag v<version> && git push origin v<version>`.
+3. The Build workflow runs on the tag and creates the GitHub Release itself,
+   with the `CHANGELOG.md` section as its notes and both zips plus
+   `SHA256SUMS.txt` attached. It fails if that section is missing.
+
+Publishing a release by hand in the GitHub UI also works; the workflow then
+only attaches the zips. `.claude/settings.json` allows Claude Code to push
+`v*` tags without asking, so it can do step 2 when asked to release.
+
 CMake rejects Win32/x86 and non-MSVC configurations. The plugin uses C++20,
 `/W4`, `/permissive-`, `/utf-8`, and the static MSVC runtime for simple
 deployment. The binary has no link-time third-party dependency; Pandoc remains

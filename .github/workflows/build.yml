@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   release:
     types: [published]
@@ -129,13 +130,18 @@ jobs:
           if-no-files-found: error
 
   release-assets:
-    name: Attach release assets
-    if: github.event_name == 'release'
+    name: Publish release
+    # A pushed v* tag creates the GitHub Release, with notes from the matching
+    # CHANGELOG.md section; a release published in the GitHub UI gets the
+    # same assets attached.
+    if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
     needs: [plugin, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: PandocViewer-far3-x64
@@ -146,14 +152,30 @@ jobs:
           name: PandocViewer-far3-x64-with-weavon
           path: weavon/PandocViewer
 
-      - name: Zip and upload
+      - name: Zip, create release if needed, upload
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
         run: |
           version="${TAG#v}"
           (cd plain && zip -r9 "../PandocViewer-${version}-far3-x64.zip" PandocViewer)
           (cd weavon && zip -r9 "../PandocViewer-${version}-far3-x64-with-weavon.zip" PandocViewer)
           sha256sum PandocViewer-*.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            changes=$(awk -v v="## ${version}" 'index($0, v) == 1 {on = 1; next} /^## / && on {exit} on' CHANGELOG.md)
+            if [ -z "$changes" ]; then
+              echo "::error::CHANGELOG.md has no '## ${version}' section; add one before tagging ${TAG}."
+              exit 1
+            fi
+            {
+              echo "**Download \`PandocViewer-${version}-far3-x64-with-weavon.zip\`**: it includes Weavon's \`weavon_c.dll\`, so no Pandoc installation is needed. Unzip it into \`%FARHOME%\\Plugins\\PandocViewer\`, restart Far Manager, and press **Test** under F9 → Options → Plugins configuration → Pandoc Viewer."
+              echo
+              echo "\`PandocViewer-${version}-far3-x64.zip\` is the plugin alone and needs \`pandoc.exe\`. \`SHA256SUMS.txt\` lists the zips' checksums."
+              echo
+              echo "$changes"
+            } > notes.md
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "Pandoc Viewer ${version}" --notes-file notes.md
+          fi
           gh release upload "$TAG" PandocViewer-*.zip SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
