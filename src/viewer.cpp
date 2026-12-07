@@ -223,6 +223,15 @@ Conversion ConvertWithWeavon(
     Conversion conversion;
     conversion.summary = L"Weavon could not convert the document.";
 
+    // Weavon 0.3.0+ lists its readers; with an older DLL the list is empty and
+    // an unsupported reader surfaces as a conversion error instead.
+    if (!reader.empty() && !weavon.readers.empty() && weavon.readers.find(reader) == weavon.readers.end())
+    {
+        conversion.summary = L"The selected document format is not supported.";
+        conversion.details = L"This Weavon library does not provide the '" + reader + L"' input reader.";
+        return conversion;
+    }
+
     std::string input;
     if (!ReadWholeFile(source, input, conversion.details))
         return conversion;

@@ -7,11 +7,6 @@ on:
   release:
     types: [published]
   workflow_dispatch:
-    inputs:
-      weavon_ref:
-        description: Weavon tag, branch or commit to build weavon_c.dll from
-        required: false
-        default: v0.2.0
 
 permissions:
   contents: read
@@ -21,7 +16,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  WEAVON_REF: ${{ inputs.weavon_ref || 'v0.2.0' }}
+  # Prebuilt C ABI archive from Weavon's GitHub release, pinned by version and
+  # SHA-256. To update: change both, from the release's SHA256SUMS.txt.
+  WEAVON_VERSION: v0.3.0
+  WEAVON_ARCHIVE: weavon-c-v0.3.0-x86_64-pc-windows-msvc.zip
+  WEAVON_SHA256: ace3368136f9c504cb70093a42deb1846c9725c0c9b8dcff34ec7f3419b3b12e
 
 jobs:
   plugin:
@@ -55,39 +54,36 @@ jobs:
           if-no-files-found: error
 
   weavon:
-    name: weavon_c.dll (${{ inputs.weavon_ref || 'v0.2.0' }})
+    name: weavon_c.dll (prebuilt)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/checkout@v4
-        with:
-          repository: weavon/weavon
-          ref: ${{ env.WEAVON_REF }}
-          path: weavon
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: weavon
-
-      - name: Build weavon-c
-        working-directory: weavon
-        env:
-          # No vcruntime140.dll dependency inside Far Manager.
-          RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release -p weavon-c --target x86_64-pc-windows-msvc
+      - name: Download and verify
+        shell: pwsh
+        run: |
+          $url = "https://github.com/weavon/weavon/releases/download/$env:WEAVON_VERSION/$env:WEAVON_ARCHIVE"
+          Invoke-WebRequest -Uri $url -OutFile weavon.zip
+          $actual = (Get-FileHash weavon.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $env:WEAVON_SHA256) {
+            throw "SHA-256 mismatch for ${url}: expected $env:WEAVON_SHA256, got $actual"
+          }
+          Write-Host "SHA-256 OK: $actual"
+          Expand-Archive weavon.zip -DestinationPath weavon
 
       - name: Collect
         shell: pwsh
         run: |
+          $root = (Get-ChildItem weavon -Directory | Select-Object -First 1).FullName
           New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item weavon/target/x86_64-pc-windows-msvc/release/weavon_c.dll out/
-          Copy-Item weavon/LICENSE-MIT, weavon/LICENSE-APACHE out/ -ErrorAction SilentlyContinue
-          Copy-Item weavon/THIRD_PARTY_NOTICES.md out/ -ErrorAction SilentlyContinue
+          Copy-Item "$root/lib/weavon_c.dll" out/
+          Copy-Item "$root/LICENSE-MIT", "$root/LICENSE-APACHE", "$root/THIRD_PARTY_NOTICES.md", "$root/THIRD_PARTY_LICENSES.html" out/
+          Copy-Item "$root/third_party" out/ -Recurse
+          # The DLL must not need the VC++ runtime inside Far Manager.
+          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find "VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $imports = & $dumpbin /nologo /dependents out/weavon_c.dll
+          $imports
+          if ($imports -match '(?i)vcruntime|msvcp|ucrtbase|api-ms-win-crt') { throw "weavon_c.dll depends on the VC++ runtime" }
           Get-ChildItem out | Format-Table Name, Length
 
       - uses: actions/setup-python@v5
@@ -123,6 +119,7 @@ jobs:
           cp weavon/weavon_c.dll PandocViewer/
           mkdir -p PandocViewer/weavon-licenses
           find weavon -maxdepth 1 -type f ! -name weavon_c.dll -exec cp {} PandocViewer/weavon-licenses/ \;
+          cp -r weavon/third_party PandocViewer/weavon-licenses/
           ls -la PandocViewer PandocViewer/weavon-licenses
 
       - uses: actions/upload-artifact@v4

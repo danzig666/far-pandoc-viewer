@@ -144,6 +144,11 @@ void TestEngines(const HANDLE dialog)
         lines.emplace_back(L"Weavon library found");
         lines.emplace_back(weavon.library.wstring());
         lines.emplace_back(weavon.version);
+        if (!weavon.readers.empty())
+            lines.emplace_back(L"Input readers detected: " + std::to_wstring(weavon.readers.size()));
+        lines.emplace_back(weavon.api.cancellable()
+            ? L"Timeout and cancellation: handled by Weavon"
+            : L"Timeout: plugin-side only (Weavon older than 0.3.0)");
     }
     else
     {
